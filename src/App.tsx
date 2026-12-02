@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearStoredHost, defaultHost, resolveHost, setStoredHost } from "./config";
+import { INSTALLATION } from "./config";
+import { useStandAccess } from "./hooks/useStandAccess";
 import { useStand, type LogEntry } from "./hooks/useStand";
 import { useTheme } from "./hooks/useTheme";
 import { useLibrary } from "./hooks/useLibrary";
@@ -24,32 +25,21 @@ import { EventLog } from "./components/EventLog";
 
 export default function App() {
   const { theme, toggle } = useTheme();
-  const [host, setHost] = useState<string>(() => resolveHost());
+  const host = INSTALLATION;
+  const access = useStandAccess();
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [runsOpen, setRunsOpen] = useState(false);
 
   const noteRef = useRef<(kind: LogEntry["kind"], text: string) => void>(() => {});
-  const coord = useCoordinator(host, (kind, text) => noteRef.current(kind, text));
+  const coord = useCoordinator(host, (kind, text) => noteRef.current(kind, text), access.login, access.coordinator);
   const { status, telemetry, history, log, lastWarn, send, sendConfig, uploadProgram, fetchProgram, note } = useStand(
     host,
-    coord.observer,
   );
   noteRef.current = note;
   const library = useLibrary(coord.me.name, host);
 
-  const applyHost = useCallback((next: string) => {
-    const h = next.trim();
-    if (!h) return;
-    setStoredHost(h);
-    setHost(h);
-  }, []);
-
-  const resetHost = useCallback(() => {
-    clearStoredHost();
-    setHost(defaultHost());
-  }, []);
-
-  const { reportConn, reportCmd, reportConfig, gate } = coord;
+  const { reportConn, reportCmd, reportConfig } = coord;
+  const gate = access.canWrite ? coord.gate : { ...coord.gate, allowed: false, reason: "Нет разрешения на управление" };
   const wasConnected = useRef(false);
   useEffect(() => {
     const connected = status === "connected";
@@ -60,21 +50,22 @@ export default function App() {
   }, [status, reportConn]);
 
   // Команды уходят на стенд только от владельца канала. Исключение - E-STOP:
-  // остановить вал в аварийной ситуации должен мочь любой, кто видит панель.
+  // остановить вал может пользователь с правом остановки эксперимента.
   const guardedSend = useCallback(
     (cmd: Command) => {
       const emergency = cmd === "estop";
-      if (!gate.allowed && !emergency) return;
+      if ((!gate.allowed && !emergency) || !access.canCommand(cmd)) return;
+      if (!["stop", "estop", "pause", "guard off"].includes(cmd) && !window.confirm("Отправить команду «" + cmd + "»?")) return;
       send(cmd);
       reportCmd(`команда ${cmd.toUpperCase()}${emergency && !gate.allowed ? " (аварийный стоп без права управления)" : ""}`);
     },
-    [gate.allowed, send, reportCmd],
+    [gate.allowed, access.canCommand, send, reportCmd],
   );
 
   const guardedConfig = useCallback(
     async (cfg: StandSettings) => {
-      if (!gate.allowed) return null;
-      const res = await sendConfig(cfg);
+      if (!gate.allowed || !access.has("parameters") || !window.confirm("Применить параметры стенда?")) return null;
+      const res = await sendConfig(cfg, access.has("configuration"));
       const a = res?.applied;
       reportConfig(
         !!a,
@@ -87,7 +78,7 @@ export default function App() {
       );
       return res;
     },
-    [gate.allowed, sendConfig, reportConfig],
+    [gate.allowed, access.has, sendConfig, reportConfig],
   );
 
   // Программа, загруженная в стенд: читается при подключении и когда телеметрия
@@ -118,7 +109,7 @@ export default function App() {
 
   const guardedUpload = useCallback(
     async (p: Program) => {
-      if (!gate.allowed) return null;
+      if (!gate.allowed || !access.has("parameters") || !window.confirm("Загрузить программу в стенд?")) return null;
       const res = await uploadProgram(p);
       if (res?.applied) setStandProgram(res.applied);
       reportConfig(
@@ -129,7 +120,7 @@ export default function App() {
       );
       return res;
     },
-    [gate.allowed, uploadProgram, reportConfig],
+    [gate.allowed, access.has, uploadProgram, reportConfig],
   );
 
   const state = telemetry?.state ?? null;
@@ -137,16 +128,13 @@ export default function App() {
   return (
     <div className="app">
       <Header
-        host={host}
         status={status}
         theme={theme}
-        onApplyHost={applyHost}
-        onResetHost={resetHost}
         onToggleTheme={toggle}
       />
 
       <div className="grid">
-        <LockBar coord={coord} />
+        {access.canWrite && <LockBar coord={coord} />}
 
         <StatusCard telemetry={telemetry} />
         <RotationCard telemetry={telemetry} gate={gate} onCommand={guardedSend} />
@@ -155,7 +143,7 @@ export default function App() {
         <HallCard telemetry={telemetry} gate={gate} lastWarn={lastWarn} onCommand={guardedSend} />
 
         <ManualCard telemetry={telemetry} gate={gate} onCommand={guardedSend} />
-        <ControlsCard state={state} gate={gate} onCommand={guardedSend} />
+        <ControlsCard state={state} gate={gate} canEmergencyStop={access.has("experiment")} onCommand={guardedSend} />
 
         <ProgramRunCard telemetry={telemetry} gate={gate} onCommand={guardedSend} />
         {/* key={host}: при смене стенда параметры заново берутся из его телеметрии */}

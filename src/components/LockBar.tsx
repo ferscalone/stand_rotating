@@ -46,11 +46,6 @@ export function LockBar({ coord }: Props) {
   const now = useNow(1000);
   const { online, owner, isOwner, viewers, requests, me, myRequest, pending, skew } = coord;
 
-  const [nameDraft, setNameDraft] = useState(me.name);
-  useEffect(() => {
-    if (document.activeElement?.id !== "operator-name") setNameDraft(me.name);
-  }, [me.name]);
-
   const others = viewers.filter((v) => v.clientId !== me.clientId);
   const [target, setTarget] = useState("");
   const transferTo = others.some((v) => v.clientId === target) ? target : (others[0]?.clientId ?? "");
@@ -156,8 +151,6 @@ export function LockBar({ coord }: Props) {
     }
   }
 
-  const commitName = () => coord.setName(nameDraft);
-
   return (
     <section className={`card col-12 lockbar ${tone}`}>
       <div className="lb-row">
@@ -169,20 +162,7 @@ export function LockBar({ coord }: Props) {
           <div className="lb-sub">{sub}</div>
         </div>
         <div className="lb-actions">{actions}</div>
-        <input
-          id="operator-name"
-          className={`host-input lb-name ${noName ? "need" : ""}`}
-          type="text"
-          value={nameDraft}
-          maxLength={40}
-          placeholder="Ваше имя"
-          title="Как вас увидят остальные. Enter - сохранить."
-          onChange={(e) => setNameDraft(e.target.value)}
-          onBlur={commitName}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-          }}
-        />
+        <span className="num">{me.name}</span>
       </div>
 
       {isOwner &&

@@ -1,11 +1,14 @@
 {
   "id": "rotate",
   "title": "Стенд вращения",
-  "subtitle": "Вращение · программы",
+  "subtitle": "Испытания вращением",
   "path": "/rotate/",
+  "kind": "rotate",
+  "upstream": "http://dashboard3:80",
+  "deviceUpstream": "http://192.168.2.68",
   "status": {
     "type": "stand",
-    "device": "http://<IP стенда>/v1/health",
+    "device": "http://192.168.2.68/v1/health",
     "panel": "http://dashboard3/api/health"
   }
 }

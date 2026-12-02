@@ -8,6 +8,7 @@
 import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import http from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { createApi } from "./api.mjs";
 
@@ -73,8 +74,19 @@ async function serveStatic(req, res) {
   createReadStream(file).pipe(res);
 }
 
+const upstreamToken = process.env.TMVOS_UPSTREAM_TOKEN;
+if (upstreamToken && !/^[A-Za-z0-9_-]{43,128}$/.test(upstreamToken)) throw new Error("Invalid TMVOS_UPSTREAM_TOKEN");
+const expected = Buffer.from(upstreamToken ?? "");
+
 const api = createApi();
 const server = http.createServer((req, res) => {
+  if (expected.length > 0) {
+    const presented = Buffer.from(req.headers["x-tmvos-upstream"] ?? "");
+    if (presented.length !== expected.length || !timingSafeEqual(presented, expected)) {
+      res.writeHead(403).end();
+      return;
+    }
+  }
   if (api.handle(req, res)) return;
   serveStatic(req, res).catch(() => {
     if (!res.headersSent) res.writeHead(500);

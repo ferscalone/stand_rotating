@@ -13,3 +13,7 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </StrictMode>,
 );
+
+// Account navigation is shared by all dashboards at the gateway.
+const sessionMenu = "/assets/panel-session.js";
+void import(/* @vite-ignore */ sessionMenu).catch(() => {});

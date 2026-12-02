@@ -1,19 +1,5 @@
-// ── Определение хоста стенда ──────────────────────────────────────────────────
-// Адрес стенда выбирается при запуске панели:
-//
-//   1. localStorage("rotate.stand_host") - задаётся из поля в шапке; для каждого браузера.
-//   2. import.meta.env.VITE_STAND_HOST   - необязательное значение по умолчанию из сборки (.env).
-//   3. DEFAULT_HOST                      - IP стенда как последний вариант.
-//
-// Ключ со своим префиксом: за шлюзом все панели живут на одном origin и делят
-// localStorage - общий ключ перетирал бы адрес соседнего стенда.
-const LS_KEY = "rotate.stand_host";
+export const INSTALLATION = location.pathname.split("/")[1] || "rotate";
 
-export const DEFAULT_HOST = "192.168.2.68";
-const LEGACY_DEFAULT_HOST = "1.rotate.esp32-s3.local";
-
-// Значения, зеркалированные из firmware/src/Config.h. Используются до прихода
-// первого кадра телеметрии и для проверки ввода; авторитет - валидатор прошивки.
 export const FIRMWARE = {
   rpmDefault: 30,
   accelRpmS: 20, // ACCEL_RPM_S_DEFAULT
@@ -40,43 +26,8 @@ export const LIMITS = {
   hallTolMax: 20, // HALL_TOL_MAX
 } as const;
 
-function envHost(): string | undefined {
-  const v = import.meta.env.VITE_STAND_HOST;
-  const host = typeof v === "string" ? v.trim() : "";
-  return host && host.toLowerCase() !== LEGACY_DEFAULT_HOST ? host : undefined;
-}
-
-export function resolveHost(): string {
-  try {
-    const stored = localStorage.getItem(LS_KEY)?.trim();
-    if (stored && stored.toLowerCase() !== LEGACY_DEFAULT_HOST) return stored;
-  } catch {
-    // localStorage может быть недоступен (приватный режим / file://).
-  }
-  return envHost() ?? DEFAULT_HOST;
-}
-
-export function setStoredHost(host: string): void {
-  try {
-    const h = host.trim();
-    if (h) localStorage.setItem(LS_KEY, h);
-    else localStorage.removeItem(LS_KEY);
-  } catch {
-    // хост в памяти всё равно действует в текущем сеансе.
-  }
-}
-
-export function clearStoredHost(): void {
-  try {
-    localStorage.removeItem(LS_KEY);
-  } catch {
-    // игнорируется
-  }
-}
-
-export function defaultHost(): string {
-  return envHost() ?? DEFAULT_HOST;
-}
-
-export const httpBase = (host: string) => `http://${host}`;
-export const wsUrl = (host: string) => `ws://${host}/ws`;
+export const httpBase = () => "/" + INSTALLATION + "/device";
+export const wsUrl = () => {
+  const protocol = location.protocol === "https:" ? "wss:" : "ws:";
+  return protocol + "//" + location.host + httpBase() + "/ws";
+};

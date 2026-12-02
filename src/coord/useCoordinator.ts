@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { attention, primeAttention } from "./attention";
-import { clientId as getClientId, loadName, saveName, setWasOwner, wasOwner } from "./identity";
+import { clientId as getClientId, setWasOwner, wasOwner } from "./identity";
 import type {
   CoordConfig,
   JournalEntry,
@@ -57,7 +57,6 @@ export interface StandObserver {
 export interface UseCoordinator {
   online: boolean;
   me: { clientId: string; name: string };
-  setName: (name: string) => void;
   owner: Owner | null;
   viewers: Viewer[];
   requests: LockRequest[];
@@ -100,9 +99,12 @@ export function useCoordinator(
   host: string,
   /** Сюда уходят записи общего журнала (кто что сделал) для экранного журнала. */
   onJournal: (kind: "lock" | "user" | "error", text: string) => void,
+  name: string,
+  coordinator: string,
 ): UseCoordinator {
-  const clientId = useMemo(() => getClientId(), []);
-  const [name, setNameState] = useState<string>(() => loadName());
+  const tabId = useMemo(() => getClientId().slice(0, 40), []);
+  const clientId = coordinator ? coordinator + "-" + tabId : "";
+  const ownerKey = host + "|" + coordinator;
   const [online, setOnline] = useState(false);
   const [config, setConfig] = useState<CoordConfig | null>(null);
   const [snap, setSnap] = useState<Snapshot>(EMPTY);
@@ -202,22 +204,6 @@ export function useCoordinator(
     [act, dropToastKey],
   );
 
-  const setName = useCallback(
-    (raw: string) => {
-      const n = raw.replace(/\s+/g, " ").trim().slice(0, 40);
-      if (n === nameRef.current) return;
-      nameRef.current = n;
-      setNameState(n);
-      saveName(n);
-      void fetch("api/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ host: hostRef.current, clientId, name: n, action: "rename" }),
-      }).catch(() => {});
-    },
-    [clientId],
-  );
-
   // Ссылки на действия для кнопок внутри уведомлений (уведомление живёт дольше рендера).
   const actionsRef = useRef({ transfer, decline, extend });
   actionsRef.current = { transfer, decline, extend };
@@ -305,6 +291,7 @@ export function useCoordinator(
 
   // ── SSE-поток ──────────────────────────────────────────────────────────────
   useEffect(() => {
+    if (!clientId) return;
     let es: EventSource | null = null;
     let retryTimer: number | null = null;
     let delay = 1000;
@@ -312,7 +299,7 @@ export function useCoordinator(
 
     const connect = () => {
       const q = new URLSearchParams({ host, clientId, name: nameRef.current });
-      if (wasOwner(host)) q.set("resume", "1");
+      if (wasOwner(ownerKey)) q.set("resume", "1");
       es = new EventSource(`api/stream?${q.toString()}`);
       es.onopen = () => {
         delay = 1000;
@@ -333,7 +320,7 @@ export function useCoordinator(
             setSkew(msg.serverNow - Date.now());
             setSnap({ owner: msg.owner, viewers: msg.viewers, requests: msg.requests });
             setOnline(true);
-            if (msg.owner?.clientId === clientId) setWasOwner(msg.host);
+            if (msg.owner?.clientId === clientId) setWasOwner(ownerKey);
             else setWasOwner(null);
             break;
           }
@@ -369,7 +356,7 @@ export function useCoordinator(
       if (retryTimer !== null) clearTimeout(retryTimer);
       es?.close();
     };
-  }, [host, clientId, handleNotice]);
+  }, [host, clientId, ownerKey, handleNotice]);
 
   // Уведомление о запросе снимается, как только запроса больше нет (передали,
   // отклонили, запросивший ушёл) - в том числе из другой вкладки владельца.
@@ -393,7 +380,7 @@ export function useCoordinator(
       clearTimeout(flushTimer.current);
       flushTimer.current = null;
     }
-    if (flushing.current || queue.current.length === 0) return;
+    if (!clientId || flushing.current || queue.current.length === 0) return;
     flushing.current = true;
     const items = queue.current;
     queue.current = [];
@@ -474,7 +461,6 @@ export function useCoordinator(
   return {
     online,
     me: { clientId, name },
-    setName,
     owner,
     viewers: snap.viewers,
     requests: snap.requests,

@@ -1,10 +1,8 @@
 // Кто сидит за этой вкладкой.
 //   clientId - случайный id ВКЛАДКИ (sessionStorage): переживает перезагрузку
-//              страницы (управление не теряется), но у двух вкладок он разный.
-//   имя      - запоминается в браузере (localStorage), показывается другим.
+//              страницы. Шлюз привязывает этот идентификатор к сессии TMVOS.
 
 const ID_KEY = "coord_client_id";
-const NAME_KEY = "operator_name";
 const OWNER_KEY = "coord_was_owner";
 
 function randomId(): string {
@@ -26,23 +24,6 @@ export function clientId(): string {
   } catch {
     memoryId ??= randomId();
     return memoryId;
-  }
-}
-
-export function loadName(): string {
-  try {
-    return localStorage.getItem(NAME_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function saveName(name: string): void {
-  try {
-    if (name) localStorage.setItem(NAME_KEY, name);
-    else localStorage.removeItem(NAME_KEY);
-  } catch {
-    // имя всё равно действует в текущем сеансе
   }
 }
 

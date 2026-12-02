@@ -8,6 +8,7 @@ interface Props {
   state: StandState | null;
   onCommand: (cmd: Command) => void;
   gate: Gate;
+  canEmergencyStop: boolean;
 }
 
 const StopIcon = () => (
@@ -31,12 +32,12 @@ const ResetIcon = () => (
 /**
  * Остановки и сброс. STOP - плавное торможение по рампе (ручной режим или
  * программа). E-STOP - немедленная остановка без рампы, стенд уходит в аварию.
- * E-STOP доступен ВСЕГДА, даже без права управления: безопасность важнее канала.
+ * E-STOP требует права остановки эксперимента и доступен вне канала управления.
  */
-export function ControlsCard({ state, onCommand, gate }: Props) {
+export function ControlsCard({ state, onCommand, gate, canEmergencyStop }: Props) {
   const stop = gatedAvail(stopAvail(state), gate);
   const reset = gatedAvail(resetAvail(state), gate);
-  const estop = estopAvail(state);
+  const estop = canEmergencyStop ? estopAvail(state) : { enabled: false, reason: "Нет разрешения на остановку" };
   const locked = !gate.allowed;
 
   return (

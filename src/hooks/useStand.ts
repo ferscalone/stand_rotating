@@ -44,7 +44,7 @@ export interface UseStand {
   /** Отправить текстовый кадр команды по WS (при закрытом сокете - откат на REST). */
   send: (cmd: Command) => void;
   /** POST параметров стенда (ускорение, порог тока, удержание, датчики Холла). */
-  sendConfig: (s: StandSettings) => Promise<ConfigApplyResponse | null>;
+  sendConfig: (s: StandSettings, canConfigure: boolean) => Promise<ConfigApplyResponse | null>;
   /** Загрузить программу в стенд (POST /v1/program, сохраняется в NVS). */
   uploadProgram: (p: Program) => Promise<ProgramApplyResponse | null>;
   /** Прочитать загруженную в стенд программу (GET /v1/program). */
@@ -255,7 +255,7 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
     }
     manualClose.current = false;
 
-    const url = wsUrl(host);
+    const url = wsUrl();
     const attempt = ++attemptRef.current;
     setStatus("reconnecting");
 
@@ -406,17 +406,8 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
 
   const send = useCallback(
     (cmd: Command) => {
-      const ws = wsRef.current;
-      // В журнале - команда в реальных оборотах, на стенд - в прошивочных.
       const fwCmd = commandToFirmware(cmd, kRef.current);
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(fwCmd);
-        pushLog("cmd", `→ отправлено "${cmd}"`);
-        return;
-      }
-      // WS недоступен - откат на REST по мере возможности.
-      pushLog("cmd", `WS закрыт, пробую REST: ${cmd}`);
-      fetch(`${httpBase(host)}/v1/command?cmd=${encodeURIComponent(fwCmd)}`, { method: "POST" })
+      fetch(`${httpBase()}/v1/command?cmd=${encodeURIComponent(fwCmd)}`, { method: "POST" })
         .then(async (r) => {
           let detail = "";
           try {
@@ -434,7 +425,7 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
   );
 
   const sendConfig = useCallback(
-    async (cfg: StandSettings): Promise<ConfigApplyResponse | null> => {
+    async (cfg: StandSettings, canConfigure: boolean): Promise<ConfigApplyResponse | null> => {
       try {
         const q = new URLSearchParams({
           accel_rpm_s: String(Math.round((cfg.accelRpmS / kRef.current) * 1000) / 1000),
@@ -444,7 +435,10 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
           hall_tol: String(cfg.hallTol),
           current_min_a: String(cfg.currentMinA),
         });
-        const r = await fetch(`${httpBase(host)}/v1/config?${q.toString()}`, { method: "POST" });
+        if (!canConfigure) {
+          for (const name of ["current_limit_a", "hall_mask", "hall_tol", "current_min_a"]) q.delete(name);
+        }
+        const r = await fetch(`${httpBase()}/v1/config?${q.toString()}`, { method: "POST" });
         let body: ConfigApplyResponse | null = null;
         try {
           body = (await r.json()) as ConfigApplyResponse;
@@ -479,7 +473,7 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
       try {
         // Тело form-urlencoded - «простой» CORS-запрос без preflight.
         const k = kRef.current;
-        const r = await fetch(`${httpBase(host)}/v1/program`, {
+        const r = await fetch(`${httpBase()}/v1/program`, {
           method: "POST",
           body: toFirmwareForm(programScale(p, 1 / k)),
         });
@@ -508,7 +502,7 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
 
   const fetchProgram = useCallback(async (): Promise<Program | null> => {
     try {
-      const r = await fetch(`${httpBase(host)}/v1/program`);
+      const r = await fetch(`${httpBase()}/v1/program`);
       if (r.status === 404) {
         pushLog("sys", "В стенде нет загруженной программы");
         return null;
