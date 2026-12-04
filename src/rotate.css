@@ -436,6 +436,16 @@
 .hall-sensor .force { min-height: 48px; }
 .hall-sensor .force .val { font-size: 34px; }
 .meta-list .val.bad { color: var(--danger); }
+.laser-threshold summary { cursor: pointer; }
+.laser-threshold-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+}
+.laser-threshold-form label { grid-column: 1 / -1; }
+.laser-threshold-form .stepper { grid-template-columns: minmax(0, 1fr); }
 .hall-side {
   display: flex;
   flex-direction: column;

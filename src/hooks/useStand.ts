@@ -258,17 +258,9 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
     const url = wsUrl();
     const attempt = ++attemptRef.current;
     setStatus("reconnecting");
+    setTelemetry(null);
 
     setLive("sys", `Попытка ${attempt}: подключение к ${url}…`);
-
-    let ws: WebSocket;
-    try {
-      ws = new WebSocket(url);
-    } catch {
-      failAttempt();
-      return;
-    }
-    wsRef.current = ws;
 
     const clearConnectTimeout = () => {
       if (connectTimeout.current !== null) {
@@ -277,15 +269,16 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
       }
     };
 
-    let settled = false;
+    let failed = false;
     let openedAt = 0;
     let gotFrame = false;
     function failAttempt() {
-      if (settled) return;
-      settled = true;
+      if (failed) return;
+      failed = true;
       clearConnectTimeout();
       if (manualClose.current) return;
       setStatus("reconnecting");
+      setTelemetry(null);
       const delayMs = reconnectDelay.current;
       const nextAt = clockAt(Date.now() + delayMs);
       setLive("sys", `Попытка ${attempt} не удалась. Следующая в ${nextAt}`);
@@ -296,6 +289,15 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
         connect();
       }, delayMs);
     }
+
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(url);
+    } catch {
+      failAttempt();
+      return;
+    }
+    wsRef.current = ws;
 
     connectTimeout.current = window.setTimeout(() => {
       if (ws.readyState === WebSocket.CONNECTING) {
@@ -309,7 +311,6 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
     }, CONNECT_TIMEOUT);
 
     ws.onopen = () => {
-      settled = true;
       openedAt = Date.now();
       lastFrameAt.current = openedAt;
       if (staleTimer.current !== null) clearInterval(staleTimer.current);
@@ -336,11 +337,11 @@ export function useStand(host: string, observer?: StandObserver): UseStand {
         return;
       }
       gotFrame = true;
-      lastFrameAt.current = Date.now();
       if (isEvent(msg)) {
         handleEvent(msg);
         observerRef.current?.onEvent(msg);
       } else if (isTelemetry(msg)) {
+        lastFrameAt.current = Date.now();
         // Дальше по панели и в серверный журнал - только реальные обороты вала.
         kRef.current = revFactor(msg.steps_per_rev, msg.shaft_steps_per_rev);
         const t = telemetryToShaft(msg);
